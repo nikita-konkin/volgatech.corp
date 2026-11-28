@@ -103,8 +103,12 @@ class HourlyController extends ChangeNotifier {
       .map((appointment) => appointment.departmentName?.trim() ?? '')
       .where((name) => name.isNotEmpty);
 
+  Iterable<String> get _kept => _records.entries
+      .where((entry) => entry.key.isNotEmpty && entry.value.filled)
+      .map((entry) => entry.key);
+
   List<String> get departments {
-    final names = {..._names, ..._manual};
+    final names = {..._names, ..._manual, ..._kept};
     return names.isEmpty ? [''] : names.toList();
   }
 
@@ -119,7 +123,9 @@ class HourlyController extends ChangeNotifier {
   HourlyHeader get header => _settings.header ?? _defaultHeader();
 
   bool canRemoveDepartment(String name) =>
-      _manual.contains(name) && !_names.contains(name);
+      name.isNotEmpty &&
+      !_names.contains(name) &&
+      departments.contains(name);
 
   Future<void> selectDepartment(String name) async {
     if (name == department || !departments.contains(name)) return;
@@ -474,10 +480,8 @@ class HourlyController extends ChangeNotifier {
   bool _promoteUnnamed() {
     final name = departments.first;
     final settings = _records[''];
-    if (name.isEmpty || settings == null || _records.containsKey(name)) {
-      return false;
-    }
-    _records[name] = settings;
+    if (name.isEmpty || settings == null) return false;
+    _records.putIfAbsent(name, _DepartmentSettings.new).absorb(settings);
     _records.remove('');
     return true;
   }
@@ -551,6 +555,19 @@ final class _DepartmentSettings {
   final Map<String, String> topics = {};
   bool fill = true;
   HourlyHeader? header;
+
+  bool get filled =>
+      picked.isNotEmpty ||
+      excluded.isNotEmpty ||
+      topics.isNotEmpty ||
+      header != null;
+
+  void absorb(_DepartmentSettings other) {
+    picked.addAll(other.picked);
+    excluded.addAll(other.excluded);
+    other.topics.forEach((key, value) => topics.putIfAbsent(key, () => value));
+    header ??= other.header;
+  }
 
   Map<String, Object?> toJson() => {
         'picked': picked.toList(),

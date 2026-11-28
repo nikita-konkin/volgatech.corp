@@ -83,6 +83,7 @@ Uint8List buildHourlyDocx(
       filled.toString() +
       doc.substring(proto.end);
 
+  if (department.isEmpty) doc = doc.replaceFirst(_departmentLine, '');
   doc = _fillMarkers(doc, {
     'department': department,
     'teacher': [header.teacherPost, header.teacherName]
@@ -177,6 +178,10 @@ String _text(String cell) => [
         .replaceAll(_spaces, ' ');
 
 final _spaces = RegExp(r'\s+');
+
+final _departmentLine = RegExp(
+    r'<w:p(?: [^>]*)?>(?:(?!</w:p>).)*\{\{department\}\}.*?</w:p>',
+    dotAll: true);
 
 String _fillMarkers(String xml, Map<String, String> values) =>
     xml.replaceAllMapped(RegExp(r'\{\{([a-z_]+)\}\}'), (m) {

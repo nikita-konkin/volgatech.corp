@@ -294,4 +294,76 @@ void main() {
         reason:
             'The department line was missing, misplaced or left an unfilled marker');
   });
+
+  test('A department renamed in the profile keeps its settings reachable',
+      () async {
+    SharedPreferences.setMockInitialValues({});
+    final old = _name('Кафедра оптики');
+    final renamed = _name('Кафедра фотоники');
+    final controller = await _open(
+        profile: PersonProfile(
+            personId: 7,
+            salaries: [SalaryEntry(departmentName: old, salaryType: 2)]));
+    await controller.saveHeader(HourlyHeader(signerName: _name('Петрова')));
+    final reopened = await _open(
+        profile: PersonProfile(
+            personId: 7,
+            salaries: [SalaryEntry(departmentName: renamed, salaryType: 2)]));
+    expect(reopened.departments, [renamed, old],
+        reason: 'The renamed department hid the settings saved under its old name');
+  });
+
+  test('Unnamed settings merge into a department that already has its own',
+      () async {
+    final name = _name('Кафедра геодезии');
+    final discipline = _name('Картография');
+    final group = 'ГД-${Random().nextInt(90) + 10}';
+    SharedPreferences.setMockInitialValues({
+      'hourly_7_departments': jsonEncode({
+        'manual': <String>[],
+        'settings': {
+          '': {
+            'picked': [pickKey(discipline, group)]
+          },
+          name: {
+            'picked': [pickKey(_name('Геодезия'), 'ГД-1')]
+          },
+        },
+      }),
+    });
+    final controller = await _open(
+        profile: PersonProfile(
+            personId: 7,
+            salaries: [SalaryEntry(departmentName: name, salaryType: 2)]));
+    expect(controller.isPicked(discipline, group), isTrue,
+        reason: 'The unnamed picks were dropped instead of merged');
+  });
+
+  test('A report without a department has no empty line under the title',
+      () async {
+    Future<int> count(String department) async {
+      final docx = buildHourlyDocx(
+        await File(kHourlyTemplateAsset).readAsBytes(),
+        const HourlyHeader(),
+        [
+          HourlyRow(
+              date: DateTime(2026, 9, Random().nextInt(28) + 1),
+              hours: 2,
+              groups: ['ТП-${Random().nextInt(90) + 10}'],
+              type: 'Практика',
+              discipline: _name('Оптика'),
+              topic: _name('Линзы')),
+        ],
+        department: department,
+      );
+      final xml = utf8.decode(ZipDecoder()
+          .decodeBytes(docx)
+          .findFile('word/document.xml')!
+          .content);
+      return RegExp(r'<w:p[ >]').allMatches(xml).length;
+    }
+
+    expect(await count(''), await count(_name('Кафедра оптики')) - 1,
+        reason: 'The report kept an empty department paragraph');
+  });
 }
