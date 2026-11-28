@@ -123,9 +123,7 @@ class HourlyController extends ChangeNotifier {
   HourlyHeader get header => _settings.header ?? _defaultHeader();
 
   bool canRemoveDepartment(String name) =>
-      name.isNotEmpty &&
-      !_names.contains(name) &&
-      departments.contains(name);
+      name.isNotEmpty && !_names.contains(name) && departments.contains(name);
 
   Future<void> selectDepartment(String name) async {
     if (name == department || !departments.contains(name)) return;

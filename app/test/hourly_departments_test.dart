@@ -310,7 +310,8 @@ void main() {
             personId: 7,
             salaries: [SalaryEntry(departmentName: renamed, salaryType: 2)]));
     expect(reopened.departments, [renamed, old],
-        reason: 'The renamed department hid the settings saved under its old name');
+        reason:
+            'The renamed department hid the settings saved under its old name');
   });
 
   test('Unnamed settings merge into a department that already has its own',
