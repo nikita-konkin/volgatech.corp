@@ -56,6 +56,10 @@ class FakeMailService implements MailService {
   final seenOnServer = <String>{};
   final deleted = <String, String>{};
   final sent = <String>[];
+  final scheduled = <(String, DateTime)>[];
+  final outgoing = <String, MimeMessage>{};
+  final requestedFolders = <MailFolder>[];
+  bool alreadySent = false;
   final pinnedFirstAsked = <bool>[];
   List<MailHeader> inbox = [for (var i = 1; i <= 5; i++) _h(i)];
   bool connected = false;
@@ -127,6 +131,21 @@ class FakeMailService implements MailService {
   Future<List<MailHeader>> search(MailFolder f, String query,
       {int count = 50}) async {
     _check();
+    if (f.role == FolderRole.outbox) {
+      return [
+        for (final item in outgoing.entries)
+          if (item.value.decodeSubject() case final subject?
+              when subject.contains(query))
+            MailHeader(
+              id: item.key,
+              seq: 0,
+              fromName: '',
+              fromEmail: '',
+              subject: subject,
+              date: null,
+            ),
+      ];
+    }
     return [
       for (final h in inbox.reversed)
         if (h.subject.contains(query)) h
@@ -143,6 +162,7 @@ class FakeMailService implements MailService {
   Future<MailPage> headers(MailFolder f,
       {int? before, int count = 40, bool pinnedFirst = true}) async {
     _check();
+    requestedFolders.add(f);
     pinnedFirstAsked.add(pinnedFirst);
     final list = f == _inbox ? inbox.reversed.toList() : <MailHeader>[];
     return MailPage(list, hasMore: false);
@@ -156,6 +176,9 @@ class FakeMailService implements MailService {
   Future<MimeMessage> message(MailFolder f, String id) async {
     _check();
     if (hold case final h?) return h.future;
+    if (f.role == FolderRole.outbox) {
+      return outgoing[id] ?? (throw const MailItemNotFoundException());
+    }
     return MessageBuilder.buildSimpleTextMessage(
         const MailAddress('Отправитель', 'a@volgatech.net'),
         const [MailAddress('Я', 'me@volgatech.net')],
@@ -181,6 +204,10 @@ class FakeMailService implements MailService {
   @override
   Future<void> delete(MailFolder f, String id) async {
     _check();
+    if (f.role == FolderRole.outbox &&
+        (outgoing.remove(id) == null || alreadySent)) {
+      throw const MailItemNotFoundException();
+    }
     deleted[id] = f.path;
     inbox.removeWhere((h) => h.id == id);
   }
@@ -190,6 +217,13 @@ class FakeMailService implements MailService {
     _check();
     if (rejectSend) throw const EwsException('Mailbox quota exceeded');
     sent.add(utf8.decode(mime));
+  }
+
+  @override
+  Future<void> sendAt(Uint8List mime, DateTime time) async {
+    _check();
+    if (rejectSend) throw const EwsException('Mailbox quota exceeded');
+    scheduled.add((utf8.decode(mime), time));
   }
 
   bool rejectSend = false;

@@ -91,6 +91,11 @@ class EwsMailService implements MailService {
   Future<MailPage> headers(MailFolder folder,
       {int? before, int count = 40, bool pinnedFirst = true}) async {
     final offset = before == null ? 0 : before + 1;
+    if (folder.role == FolderRole.outbox) {
+      final doc = await _s
+          .call(findItemsSoap(folder.path, offset, count, outbox: true));
+      return parseItems(doc, offset: offset, recipientsAsSender: true);
+    }
     final doc = await _findItems(folder.path, offset, count, pinnedFirst);
     if (offset == 0) _pinnedIds[folder.path] = await _findPinned(folder.path);
     final toShown =
@@ -140,22 +145,25 @@ class EwsMailService implements MailService {
   @override
   Future<List<MailHeader>> search(MailFolder folder, String query,
       {int count = 50}) async {
-    final toShown =
-        folder.role == FolderRole.sent || folder.role == FolderRole.drafts;
+    final outbox = folder.role == FolderRole.outbox;
+    final toShown = outbox ||
+        folder.role == FolderRole.sent ||
+        folder.role == FolderRole.drafts;
     XmlDocument doc;
     try {
-      doc = await _s.call(findItemsSoap(folder.path, 0, count, query: query));
+      doc = await _s.call(
+          findItemsSoap(folder.path, 0, count, query: query, outbox: outbox));
     } on EwsException {
       // No search index on the server: at least the subjects.
-      doc = await _s
-          .call(findItemsSoap(folder.path, 0, count, subjectHas: query));
+      doc = await _s.call(findItemsSoap(folder.path, 0, count,
+          subjectHas: query, outbox: outbox));
     }
     return parseItems(doc, offset: 0, recipientsAsSender: toShown).headers;
   }
 
   @override
   Future<MimeMessage> message(MailFolder folder, String id) async {
-    final doc = await _s.call(getMimeSoap(id));
+    final doc = await _callItem(getMimeSoap(id), folder);
     final mime = doc
         .findAllElements('MimeContent', namespace: ewsTypes)
         .firstOrNull
@@ -173,8 +181,20 @@ class EwsMailService implements MailService {
       _s.call(moveSoap(id, to.path));
 
   @override
-  Future<void> delete(MailFolder folder, String id) =>
-      _s.call(deleteSoap(id, permanently: folder.role == FolderRole.trash));
+  Future<void> delete(MailFolder folder, String id) => _callItem(
+      deleteSoap(id, permanently: folder.role == FolderRole.trash), folder);
+
+  Future<XmlDocument> _callItem(String soap, MailFolder folder) async {
+    try {
+      return await _s.call(soap);
+    } on EwsException catch (error) {
+      if (folder.role == FolderRole.outbox &&
+          error.code == 'ErrorItemNotFound') {
+        throw const MailItemNotFoundException();
+      }
+      rethrow;
+    }
+  }
 
   @override
   Future<void> setPinned(MailFolder folder, String id,
@@ -204,6 +224,10 @@ class EwsMailService implements MailService {
 
   @override
   Future<void> send(Uint8List mime) => _s.call(createItemSoap(mime));
+
+  @override
+  Future<void> sendAt(Uint8List mime, DateTime time) =>
+      _s.call(createItemSoap(mime, sendAt: time));
 
   /// The signed-in user's address, which the out-of-office calls need:
   /// found once in the address book by the login.
@@ -269,6 +293,7 @@ const _systemFolders = {
   'drafts': FolderRole.drafts,
   'deleteditems': FolderRole.trash,
   'junkemail': FolderRole.junk,
+  'outbox': FolderRole.outbox,
 };
 
 final getSystemFoldersSoap = '<m:GetFolder>'
@@ -298,6 +323,9 @@ const findFoldersSoap = '<m:FindFolder Traversal="Deep">'
 const _lastVerb =
     '<t:ExtendedFieldURI PropertyTag="0x1081" PropertyType="Integer"/>';
 
+const _deferredSend =
+    '<t:ExtendedFieldURI PropertyTag="0x3FEF" PropertyType="SystemTime"/>';
+
 /// Outlook on the web pins a message by moving its «received or renewed»
 /// time to 4500-09-01, so sorting by it puts pinned ones first.
 const _renewTime = '<t:FieldURI FieldURI="item:ReceivedOrRenewTime"/>';
@@ -325,6 +353,7 @@ String findItemsSoap(String folderId, int offset, int count,
         {bool distinguished = false,
         bool pins = false,
         bool pinnedFirst = true,
+        bool outbox = false,
         String? query,
         String? subjectHas}) =>
     '<m:FindItem Traversal="Shallow">'
@@ -336,7 +365,7 @@ String findItemsSoap(String folderId, int offset, int count,
     '<t:FieldURI FieldURI="item:DisplayTo"/>'
     '<t:FieldURI FieldURI="message:From"/>'
     '<t:FieldURI FieldURI="message:IsRead"/>'
-    '$_lastVerb${pins ? _renewTime : ''}'
+    '$_lastVerb${pins ? _renewTime : ''}${outbox ? _deferredSend : ''}'
     '</t:AdditionalProperties></m:ItemShape>'
     '<m:IndexedPageItemView MaxEntriesReturned="$count" Offset="$offset" '
     'BasePoint="Beginning"/>'
@@ -412,11 +441,13 @@ String deleteSoap(String id, {required bool permanently}) =>
     '<m:ItemIds><t:ItemId Id="${xmlText(id)}"/></m:ItemIds></m:DeleteItem>';
 
 /// Exchange sends the MIME message as is and files a copy under Sent Items.
-String createItemSoap(Uint8List mime) =>
+String createItemSoap(Uint8List mime, {DateTime? sendAt}) =>
     '<m:CreateItem MessageDisposition="SendAndSaveCopy">'
     '<m:SavedItemFolderId><t:DistinguishedFolderId Id="sentitems"/>'
     '</m:SavedItemFolderId><m:Items><t:Message>'
     '<t:MimeContent CharacterSet="UTF-8">${base64Encode(mime)}</t:MimeContent>'
+    '${sendAt == null ? '' : '<t:ExtendedProperty>$_deferredSend'
+        '<t:Value>${sendAt.toUtc().toIso8601String()}</t:Value></t:ExtendedProperty>'}'
     '</t:Message></m:Items></m:CreateItem>';
 
 /// Outlook's address-book lookup: names, surnames and addresses starting
@@ -714,8 +745,7 @@ MailPage parseItems(XmlDocument doc,
         ?.findElements('Mailbox', namespace: ewsTypes)
         .firstOrNull;
     final smtp = mailbox != null && _text(mailbox, 'RoutingType') != 'EX';
-    final verb =
-        _t(it, 'ExtendedProperty').map((p) => _text(p, 'Value')).firstOrNull;
+    final verb = _extendedValue(it, 0x1081);
     headers.add(MailHeader(
       id: id,
       seq: offset + i,
@@ -727,6 +757,7 @@ MailPage parseItems(XmlDocument doc,
           : _text(mailbox, 'EmailAddress') ?? '',
       subject: (_text(it, 'Subject') ?? '').trim(),
       date: DateTime.tryParse(_text(it, 'DateTimeReceived') ?? ''),
+      sendAt: DateTime.tryParse(_extendedValue(it, 0x3FEF) ?? ''),
       // Items other than messages (meeting requests too) count as read.
       seen: _text(it, 'IsRead') != 'false',
       answered: verb == '102' || verb == '103',
@@ -740,4 +771,16 @@ MailPage parseItems(XmlDocument doc,
   }
   final last = root?.getAttribute('IncludesLastItemInRange');
   return MailPage(headers, hasMore: last == 'false');
+}
+
+String? _extendedValue(XmlElement item, int tag) {
+  for (final property in _t(item, 'ExtendedProperty')) {
+    final value = _t(property, 'ExtendedFieldURI')
+        .firstOrNull
+        ?.getAttribute('PropertyTag');
+    if (value != null && int.tryParse(value.toLowerCase()) == tag) {
+      return _text(property, 'Value');
+    }
+  }
+  return null;
 }

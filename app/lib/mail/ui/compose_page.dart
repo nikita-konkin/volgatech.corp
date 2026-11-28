@@ -9,6 +9,7 @@ import '../../core/prefs.dart';
 import '../../theme.dart';
 import '../compose.dart';
 import '../mail_controller.dart';
+import '../mail_schedule.dart';
 import 'message_page.dart' show fileSize;
 import 'recipient_field.dart';
 import 'templates_sheet.dart';
@@ -16,9 +17,13 @@ import 'templates_sheet.dart';
 /// New message, reply or forward.
 class ComposePage extends StatefulWidget {
   const ComposePage(
-      {super.key, required this.draft, this.title = 'Новое письмо'});
+      {super.key,
+      required this.draft,
+      this.title = 'Новое письмо',
+      this.keepDraftOnExit = false});
   final ComposeDraft draft;
   final String title;
+  final bool keepDraftOnExit;
 
   @override
   State<ComposePage> createState() => _ComposePageState();
@@ -35,18 +40,19 @@ class _ComposePageState extends State<ComposePage> {
               context.read<Prefs>().signatureFor(reply: widget.draft.quotes)));
   late bool _showCc = widget.draft.cc.isNotEmpty;
   late bool _banner = widget.draft.fromPhone;
+  late bool _saved = widget.draft.fromPhone;
   bool _sending = false;
   String? _error;
 
-  /// The form as it opened, to tell whether leaving loses anything.
-  late final String _start;
+  /// The form as it opened or was last saved after a failed schedule.
+  late String _baseline;
 
   @override
   void initState() {
     super.initState();
     // Replies start above the quote.
     _text.selection = const TextSelection.collapsed(offset: 0);
-    _start = _snapshot();
+    _baseline = _snapshot();
   }
 
   String _snapshot() => [
@@ -72,10 +78,11 @@ class _ComposePageState extends State<ComposePage> {
     final written = [_to, _cc, _subject].any((c) => c.text.trim().isNotEmpty) ||
         _text.text.trim() !=
             signed('', prefs.signatureFor(reply: false)).trim();
-    if (!written && widget.draft.fromPhone) {
+    if (!written && _saved) {
       unawaited(prefs.setMailDraft(null)); // emptied: forget it
     }
-    if (!written || _snapshot() == _start) return;
+    final changed = _snapshot() != _baseline;
+    if (!written || (!changed && (!widget.keepDraftOnExit || _saved))) return;
     unawaited(prefs.setMailDraft(_filled().toJson()));
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -128,22 +135,27 @@ class _ComposePageState extends State<ComposePage> {
         : 'Не поместилось (вложения до 18 МБ): ${skipped.join(', ')}');
   }
 
-  Future<void> _send() async {
+  bool _valid() {
     final to = parseRecipients(_to.text);
     final cc = parseRecipients(_cc.text);
     if (to == null || to.isEmpty || cc == null) {
       setState(() => _error = to != null && to.isEmpty
           ? 'Укажите получателя'
           : 'Проверьте адреса: через запятую, вида name@volgatech.net');
-      return;
+      return false;
     }
+    return true;
+  }
+
+  Future<void> _send() async {
+    if (_sending || !_valid()) return;
     final draft = _filled();
     final c = context.read<MailController>();
     final prefs = context.read<Prefs>();
     final navigator = Navigator.of(context);
     final messenger = ScaffoldMessenger.of(context);
     _sending = true;
-    if (widget.draft.fromPhone) unawaited(prefs.setMailDraft(null));
+    if (_saved) unawaited(prefs.setMailDraft(null));
     navigator.pop(true);
     // A few seconds to take it back, as in Gmail.
     final outcome = c.sendSoon(draft);
@@ -185,6 +197,102 @@ class _ComposePageState extends State<ComposePage> {
     }
   }
 
+  Future<DateTime?> _pickTime() async {
+    final now = DateTime.now();
+    final minimum = now.add(const Duration(minutes: 2));
+    final start = DateTime(minimum.year, minimum.month, minimum.day,
+        minimum.hour, minimum.minute + 1);
+    final date = await showDatePicker(
+      context: context,
+      locale: const Locale('ru'),
+      initialDate: start,
+      firstDate: now,
+      lastDate: DateTime(9999, 12, 31),
+    );
+    if (date == null || !mounted) return null;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: DateUtils.isSameDay(date, start)
+          ? TimeOfDay.fromDateTime(start)
+          : const TimeOfDay(hour: 8, minute: 0),
+      builder: (context, child) => Localizations.override(
+        context: context,
+        locale: const Locale('ru'),
+        child: child,
+      ),
+    );
+    if (time == null) return null;
+    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+  }
+
+  Future<void> _schedule() async {
+    final options = scheduleOptions(DateTime.now());
+    final time = await showModalBottomSheet<DateTime>(
+      context: context,
+      showDragHandle: true,
+      builder: (sheet) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final option in options.entries)
+                ListTile(
+                  title: Text(option.key),
+                  subtitle: Text(scheduleDate(option.value)),
+                  onTap: () => Navigator.pop(sheet, option.value),
+                ),
+              ListTile(
+                title: const Text('Выбрать дату и время…'),
+                onTap: () async {
+                  final picked = await _pickTime();
+                  if (picked != null && sheet.mounted) {
+                    Navigator.pop(sheet, picked);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (time == null || !mounted || _sending || !_valid()) return;
+    final now = DateTime.now();
+    if (!canSchedule(time, now)) {
+      setState(() => _error = 'Выберите время хотя бы на 2 минуты позже');
+      return;
+    }
+    final draft = _filled();
+    final mail = context.read<MailController>();
+    final prefs = context.read<Prefs>();
+    final navigator = Navigator.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await mail.schedule(draft, time);
+    } on Object {
+      await prefs.setMailDraft(draft.toJson());
+      _saved = true;
+      _baseline = _snapshot();
+      if (mounted) {
+        setState(() {
+          _sending = false;
+          _error = 'Не удалось отложить отправку, черновик сохранён';
+        });
+      }
+      return;
+    }
+    if (_saved) unawaited(prefs.setMailDraft(null));
+    if (!mounted) return;
+    navigator.pop(true);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+          content: Text('Письмо уйдёт ${scheduleConfirmation(time, now)}')));
+  }
+
   /// A phrase from the templates, put where the cursor is.
   Future<void> _template() async {
     final t = await showModalBottomSheet<String>(
@@ -214,6 +322,7 @@ class _ComposePageState extends State<ComposePage> {
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
         );
     return PopScope(
+      canPop: !_sending,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) _left();
       },
@@ -230,6 +339,11 @@ class _ComposePageState extends State<ComposePage> {
               tooltip: 'Прикрепить файл',
               icon: const Icon(Icons.attach_file),
               onPressed: _sending ? null : () => unawaited(_attach()),
+            ),
+            IconButton(
+              tooltip: 'Отправить позже',
+              icon: const Icon(Icons.schedule_send),
+              onPressed: _sending ? null : () => unawaited(_schedule()),
             ),
             IconButton(
               tooltip: 'Отправить',

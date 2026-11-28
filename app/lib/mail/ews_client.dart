@@ -92,11 +92,11 @@ class EwsSession {
       }
       final text = await utf8.decodeStream(res.timeout(timeout));
       _heardAt = DateTime.now();
-      if (res.statusCode != HttpStatus.ok) {
-        throw EwsException(ewsError(text) ?? 'HTTP ${res.statusCode}');
-      }
       final error = ewsError(text);
-      if (error != null) throw EwsException(error);
+      if (error != null || res.statusCode != HttpStatus.ok) {
+        throw EwsException(error ?? 'HTTP ${res.statusCode}',
+            code: _responseCode.firstMatch(text)?[1]);
+      }
       return XmlDocument.parse(text);
     } on MailAuthException {
       _renew();
@@ -222,6 +222,7 @@ String xmlText(String s) => s
 final _errorClass = RegExp(r'ResponseClass="Error"');
 final _messageText = RegExp(r'<(?:\w+:)?MessageText>([^<]*)<');
 final _faultString = RegExp(r'<faultstring[^>]*>([^<]*)<');
+final _responseCode = RegExp(r'<(?:\w+:)?ResponseCode>([^<]*)<');
 
 /// The server's complaint in an EWS response, or null when it succeeded.
 String? ewsError(String response) {
@@ -236,8 +237,9 @@ String? ewsError(String response) {
 }
 
 class EwsException implements Exception {
-  const EwsException(this.detail);
+  const EwsException(this.detail, {this.code});
   final String detail;
+  final String? code;
   @override
   String toString() => 'Ошибка почтового сервера: $detail';
 }

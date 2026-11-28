@@ -278,8 +278,14 @@ class MailController extends ChangeNotifier {
   /// The full message; marks it read here and on the server.
   Future<MimeMessage> open(MailHeader h) async {
     final f = folder;
-    final msg = await _retrying(() => _service.message(f, h.id));
-    if (!h.seen) {
+    final MimeMessage msg;
+    try {
+      msg = await _retrying(() => _service.message(f, h.id));
+    } on MailItemNotFoundException {
+      if (f == folder) _refreshQueue();
+      rethrow;
+    }
+    if (!h.seen && f.role != FolderRole.outbox) {
       _countUnread(f, -1);
       _replace(h.copyWith(seen: true));
       unawaited(_guard(() => _service.setSeen(f, h.id, seen: true)));
@@ -475,6 +481,40 @@ class MailController extends ChangeNotifier {
     if (creds == null) throw const MailAuthException();
     await _retrying(() => _service.send(buildMime(draft)));
     if (folder.role == FolderRole.sent && !_disposed) unawaited(refresh());
+  }
+
+  /// Schedules [draft] on the server in a single submission.
+  Future<void> schedule(ComposeDraft draft, DateTime time) async {
+    if (_credentials == null) throw const MailAuthException();
+    await _service.sendAt(buildMime(draft), time);
+    if (folder.role == FolderRole.outbox || folder.role == FolderRole.sent) {
+      _refreshQueue();
+    }
+  }
+
+  /// Recovers the draft before deleting the queued copy, if it still exists.
+  Future<ComposeDraft?> takeBack(MailHeader header) async {
+    final box = folder;
+    if (box.role != FolderRole.outbox) return null;
+    ComposeDraft? draft;
+    try {
+      final message = await _retrying(() => _service.message(box, header.id));
+      final restored = ComposeDraft.fromMessage(message);
+      await _service.delete(box, header.id);
+      draft = restored;
+    } on MailItemNotFoundException {
+      draft = null;
+    }
+    if (folder == box) _refreshQueue();
+    return draft;
+  }
+
+  void _refreshQueue() {
+    if (_disposed) return;
+    unawaited(refresh(usage: false).onError((Object failure, _) {
+      error = failure;
+      _notify();
+    }));
   }
 
   /// Sends [draft] after [delay] unless [cancelSend] takes it back first.
