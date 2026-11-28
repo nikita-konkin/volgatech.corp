@@ -139,6 +139,24 @@ Future<void> page(WidgetTester tester, MailController mail, Widget child,
 }
 
 void main() {
+  test('A letter leaving within a minute cannot be taken back', () {
+    final now = DateTime(2027, 3, Random().nextInt(28) + 1, 9, 30);
+    expect(
+        canTakeBack(
+            now.add(Duration(seconds: Random().nextInt(55) + 1)), now),
+        isFalse,
+        reason: 'A letter about to leave could still be taken back');
+  });
+
+  test('A letter leaving later can be taken back', () {
+    final now = DateTime(2027, 5, Random().nextInt(28) + 1, 14, 5);
+    expect(
+        canTakeBack(
+            now.add(Duration(minutes: Random().nextInt(600) + 2)), now),
+        isTrue,
+        reason: 'A letter far from its send time could not be taken back');
+  });
+
   test('CreateItem carries the chosen UTC time after the MIME content', () {
     final mime = utf8.encode(token());
     final time = DateTime(2027, 4, 17, 14, Random().nextInt(60), 39);

@@ -16,6 +16,10 @@ Map<String, DateTime> scheduleOptions(DateTime now) {
 bool canSchedule(DateTime time, DateTime now) =>
     !time.isBefore(now.add(const Duration(minutes: 2)));
 
+/// Whether a letter queued for [time] is far enough from leaving to cancel.
+bool canTakeBack(DateTime? time, DateTime now) =>
+    time == null || time.isAfter(now.add(const Duration(minutes: 1)));
+
 /// The full date and time shown alongside a preset or queued letter.
 String scheduleDate(DateTime time) =>
     DateFormat('d MMMM y, H:mm', 'ru_RU').format(time.toLocal());

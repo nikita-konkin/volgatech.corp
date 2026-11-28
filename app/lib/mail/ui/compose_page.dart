@@ -207,7 +207,7 @@ class _ComposePageState extends State<ComposePage> {
       locale: const Locale('ru'),
       initialDate: start,
       firstDate: now,
-      lastDate: DateTime(9999, 12, 31),
+      lastDate: DateTime(now.year + 1, now.month, now.day),
     );
     if (date == null || !mounted) return null;
     final time = await showTimePicker(

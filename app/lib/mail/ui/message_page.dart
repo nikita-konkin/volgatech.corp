@@ -18,6 +18,7 @@ import '../compose.dart';
 import '../mail_controller.dart';
 import '../mail_html.dart';
 import '../mail_models.dart';
+import '../mail_schedule.dart';
 import '../mail_text.dart';
 import '../text_intents.dart';
 import 'attachment_view.dart';
@@ -371,7 +372,9 @@ class _MessagePageState extends State<MessagePage> {
         actions: [
           if (_outbox)
             TextButton(
-              onPressed: _takingBack || _loaded == null
+              onPressed: _takingBack ||
+                      _loaded == null ||
+                      !canTakeBack(widget.header.sendAt, DateTime.now())
                   ? null
                   : () => unawaited(_takeBack()),
               child: const Text('Не отправлять'),
