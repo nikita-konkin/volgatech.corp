@@ -54,7 +54,8 @@ class HourlyHeader {
 /// row after it gets the hours summed. Fonts, column widths and page setup
 /// stay as the department's form has them.
 Uint8List buildHourlyDocx(
-    Uint8List template, HourlyHeader header, List<HourlyRow> rows) {
+    Uint8List template, HourlyHeader header, List<HourlyRow> rows,
+    {String department = ''}) {
   if (rows.isEmpty) {
     throw ArgumentError.value(
         rows, 'rows', 'the report needs at least one class');
@@ -83,6 +84,7 @@ Uint8List buildHourlyDocx(
       doc.substring(proto.end);
 
   doc = _fillMarkers(doc, {
+    'department': department,
     'teacher': [header.teacherPost, header.teacherName]
         .where((s) => s.isNotEmpty)
         .join(' '),
