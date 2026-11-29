@@ -92,7 +92,7 @@ void main() {
     expect(c.courses.last.typeSummary(), 'практики 8 · лекции 4');
     expect(c.entries, isEmpty);
     expect(c.periodLabel, 'Февраль — март 2026');
-    expect(c.fileName, 'Приложение к форме 28 02-03.26.docx');
+    expect(c.fileName, 'Приложение к форме 28 КИТ 02-03.26.docx');
     // The semester, a month per request, each asked once.
     expect(api.scheduleCalls.toSet(), {
       for (var m = 2; m <= 8; m++) DateTime(2026, m),

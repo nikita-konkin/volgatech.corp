@@ -25,7 +25,7 @@ class HourlyLoadPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final auth = context.read<AuthController>();
-    return ChangeNotifierProvider(
+    return ChangeNotifierProxyProvider<AuthController, HourlyController>(
       create: (_) {
         final c = HourlyController(
           api: context.read<VolgatechApi>(),
@@ -40,6 +40,7 @@ class HourlyLoadPage extends StatelessWidget {
         unawaited(c.load());
         return c;
       },
+      update: (_, auth, controller) => controller!..updateProfile(auth.profile),
       child: const _HourlyView(),
     );
   }
@@ -92,6 +93,19 @@ class _HourlyView extends StatelessWidget {
               onTap: () => unawaited(_pickMonths(context, c)),
               onPrev: () => unawaited(c.shift(-1)),
               onNext: () => unawaited(c.shift(1)),
+            ),
+            ReadableWidth(
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.account_balance_outlined),
+                title: Text(
+                  c.department.isEmpty ? 'Кафедра не указана' : c.department,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: const Icon(Icons.expand_more),
+                onTap: () => unawaited(_pickDepartment(context, c)),
+              ),
             ),
             ReadableWidth(child: _Summary(c)),
             Expanded(child: _list(context, c)),
@@ -197,14 +211,91 @@ class _HourlyView extends StatelessWidget {
       if (c.header.missing.isNotEmpty) return;
     }
     try {
+      final name = c.fileName;
+      final subject = c.shareSubject;
       final bytes = await c.buildDocx();
       if (!context.mounted) return;
-      await exportDocx(context, bytes,
-          fileName: c.fileName,
-          subject: 'Отчет по видам выполненных работ, ${c.periodLabel}');
+      await exportDocx(context, bytes, fileName: name, subject: subject);
     } catch (e) {
       messenger.showSnackBar(
           SnackBar(content: Text('Не удалось сформировать документ: $e')));
+    }
+  }
+
+  static Future<void> _pickDepartment(
+      BuildContext context, HourlyController c) async {
+    final choice = await showDialog<(String, String)>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: const Text('Кафедра'),
+        scrollable: true,
+        contentPadding: const EdgeInsets.symmetric(vertical: 8),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final name in c.departments)
+                ListTile(
+                  leading: Icon(name == c.department
+                      ? Icons.radio_button_checked
+                      : Icons.radio_button_unchecked),
+                  title: Text(name.isEmpty ? 'Кафедра не указана' : name),
+                  trailing: c.canRemoveDepartment(name)
+                      ? IconButton(
+                          icon: const Icon(Icons.delete_outline),
+                          tooltip: 'Удалить кафедру',
+                          onPressed: () =>
+                              Navigator.pop(dialog, ('remove', name)),
+                        )
+                      : null,
+                  onTap: () => Navigator.pop(dialog, ('select', name)),
+                ),
+              ListTile(
+                leading: const Icon(Icons.add),
+                title: const Text('Добавить кафедру…'),
+                onTap: () => Navigator.pop(dialog, ('add', '')),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!context.mounted) return;
+    switch (choice) {
+      case ('select', final name):
+        await c.selectDepartment(name);
+      case ('add', _):
+        final result = await showDialog<(String, String)>(
+          context: context,
+          builder: (_) => const TextPrompt(
+            title: 'Другая кафедра',
+            decoration: InputDecoration(labelText: 'Полное название'),
+            maxLines: 1,
+          ),
+        );
+        if (context.mounted && result != null) await c.addDepartment(result.$2);
+      case ('remove', final name):
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('Удалить кафедру?'),
+            content: Text('Настройки отчёта для «$name» будут удалены'),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog),
+                child: const Text('Отмена'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Удалить'),
+              ),
+            ],
+          ),
+        );
+        if (context.mounted && confirmed == true) {
+          await c.removeDepartment(name);
+        }
     }
   }
 
@@ -544,7 +635,7 @@ class _Message extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,

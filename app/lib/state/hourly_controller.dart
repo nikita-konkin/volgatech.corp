@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:intl/intl.dart';
 
@@ -57,36 +59,103 @@ class HourlyController extends ChangeNotifier {
   })  : _api = api,
         _personId = personId,
         _prefs = prefs,
+        _profile = profile,
         _loadTemplate = loadTemplate {
     months = [MemoController.defaultMonth(today ?? DateTime.now())];
-    header = _savedHeader() ?? _headerFromProfile(profile);
-    _readSettings();
+    _readDepartments();
+    _readPlans();
   }
 
   final VolgatechApi _api;
   final int _personId;
   final Prefs _prefs;
   final Future<Uint8List> Function() _loadTemplate;
+  PersonProfile? _profile;
 
   /// The months reported (first days), in order; never empty.
   late List<DateTime> months;
-  late HourlyHeader header;
   bool loading = false;
   String? error;
 
   /// Whether the topic column is filled from the plans; off leaves it
   /// empty, for the teacher to fill in by hand.
-  bool fillTopics = true;
+  bool get fillTopics => _settings.fill;
 
   final Map<DateTime, List<HourlyClass>> _byMonth = {};
-  final Set<String> _picked = {};
+  final Map<String, _DepartmentSettings> _records = {};
+  final Set<String> _manual = {};
+  String? _selected;
   final Map<String, List<PlanTopic>> _plans = {};
-  final Map<String, String> _topics = {}; // class key -> typed-in topic
-  final Set<String> _excluded = {};
   int _request = 0;
   bool _disposed = false;
 
   String get _prefix => 'hourly_$_personId';
+
+  List<SalaryEntry> get _appointments {
+    final salaries = _profile?.salaries ?? const <SalaryEntry>[];
+    return [
+      ...salaries.where((s) => s.isHourly),
+      ...salaries.where((s) => !s.isHourly)
+    ];
+  }
+
+  Iterable<String> get _names => _appointments
+      .map((appointment) => appointment.departmentName?.trim() ?? '')
+      .where((name) => name.isNotEmpty);
+
+  Iterable<String> get _kept => _records.entries
+      .where((entry) => entry.key.isNotEmpty && entry.value.filled)
+      .map((entry) => entry.key);
+
+  List<String> get departments {
+    final names = {..._names, ..._manual, ..._kept};
+    return names.isEmpty ? [''] : names.toList();
+  }
+
+  String get department {
+    final names = departments;
+    return names.contains(_selected) ? _selected! : names.first;
+  }
+
+  _DepartmentSettings get _settings =>
+      _records.putIfAbsent(department, _DepartmentSettings.new);
+
+  HourlyHeader get header => _settings.header ?? _defaultHeader();
+
+  bool canRemoveDepartment(String name) =>
+      name.isNotEmpty && !_names.contains(name) && departments.contains(name);
+
+  Future<void> selectDepartment(String name) async {
+    if (name == department || !departments.contains(name)) return;
+    _selected = name;
+    await _changeDepartments();
+  }
+
+  Future<void> addDepartment(String name) async {
+    final clean = name.trim();
+    if (clean.isEmpty) return;
+    if (!departments.contains(clean)) _manual.add(clean);
+    _selected = clean;
+    _promoteUnnamed();
+    await _changeDepartments();
+  }
+
+  Future<void> removeDepartment(String name) async {
+    if (!canRemoveDepartment(name)) return;
+    _manual.remove(name);
+    _records.remove(name);
+    if (_selected == name) _selected = null;
+    _rememberDepartment();
+    await _changeDepartments();
+  }
+
+  void updateProfile(PersonProfile? profile) {
+    if (identical(_profile, profile)) return;
+    _profile = profile;
+    final moved = _promoteUnnamed();
+    if (_rememberDepartment() || moved) unawaited(_saveDepartments());
+    _notify();
+  }
 
   /// «Февраль — март 2026», «Сентябрь 2026», «Февраль, апрель 2026».
   String get periodLabel {
@@ -104,7 +173,31 @@ class HourlyController extends ChangeNotifier {
         (oneYear ? ' ${months.first.year}' : '');
   }
 
-  String get fileName => 'Приложение к форме 28 ${periodTag(months)}.docx';
+  String get _abbreviation {
+    final name =
+        department.replaceAll(RegExp(r'[<>:"/\\|?*\x00-\x1f]'), ' ').trim();
+    final words = RegExp(r'[\p{L}\p{N}]+', unicode: true)
+        .allMatches(name)
+        .map((match) => match[0]!)
+        .toList();
+    if (name.length <= 12 || words.length < 2) return name;
+    return words
+        .map((word) => String.fromCharCode(word.runes.first))
+        .join()
+        .toUpperCase();
+  }
+
+  String get fileName => [
+        'Приложение к форме 28',
+        _abbreviation,
+        '${periodTag(months)}.docx',
+      ].where((part) => part.isNotEmpty).join(' ');
+
+  String get shareSubject => [
+        'Отчет по видам выполненных работ',
+        _abbreviation,
+        periodLabel,
+      ].where((part) => part.isNotEmpty).join(', ');
 
   /// The semester of the first month reported.
   String get semester => semesterLabel(months.first);
@@ -115,9 +208,18 @@ class HourlyController extends ChangeNotifier {
       ]);
 
   bool isPicked(String discipline, String group) =>
-      _picked.contains(pickKey(discipline, group));
+      _settings.picked.contains(pickKey(discipline, group));
 
-  bool get anyPicked => _picked.isNotEmpty;
+  bool get anyPicked => _settings.picked.isNotEmpty;
+
+  String? pickedDepartment(String discipline, String group) {
+    final pick = pickKey(discipline, group);
+    final name = department;
+    for (final MapEntry(:key, :value) in _records.entries) {
+      if (key != name && value.picked.contains(pick)) return key;
+    }
+    return null;
+  }
 
   /// The plans of the picked disciplines: discipline|type -> its classes in
   /// the semester (the most any picked group has).
@@ -140,26 +242,27 @@ class HourlyController extends ChangeNotifier {
   /// Every class of the picked disciplines in the months reported, in date
   /// and time order, with its topic.
   List<HourlyEntry> get entries {
+    final settings = _settings;
     final reported = {for (final m in months) m};
     final out = <HourlyEntry>[];
     // Topics run from the start of each semester, so a later report goes on
     // where the one before it stopped.
     final seen = <String, int>{};
     for (final c in _allClasses()) {
-      final groups = pickedGroups(c, _picked);
+      final groups = pickedGroups(c, settings.picked);
       if (groups.isEmpty) continue;
-      final included = !_excluded.contains(c.key);
+      final included = !settings.excluded.contains(c.key);
       final track = '${semesterStart(c.date)}|${c.track}';
       final index = seen[track] ?? 0;
       if (included) seen[track] = index + 1;
       if (!reported.contains(DateTime(c.date.year, c.date.month))) continue;
-      final typed = _topics[c.key];
+      final typed = settings.topics[c.key];
       final fromPlan = topicAt(plan(c.planKey), index);
       out.add(HourlyEntry(
         c,
         groups: groups,
         included: included,
-        topic: !fillTopics ? '' : typed ?? fromPlan?.title ?? '',
+        topic: !settings.fill ? '' : typed ?? fromPlan?.title ?? '',
         planItem: typed == null ? fromPlan?.item : null,
         edited: typed != null,
       ));
@@ -228,12 +331,17 @@ class HourlyController extends ChangeNotifier {
           for (final c in courses)
             if (c.discipline == discipline) ...c.groups.keys,
         ];
-    for (final g in all) {
-      final k = pickKey(discipline, g);
-      on ? _picked.add(k) : _picked.remove(k);
+    final keys = all.map((group) => pickKey(discipline, group)).toSet();
+    final settings = _settings;
+    if (on) {
+      for (final record in _records.values) {
+        record.picked.removeAll(keys);
+      }
+      settings.picked.addAll(keys);
+    } else {
+      settings.picked.removeAll(keys);
     }
-    _notify();
-    await _prefs.writeJson('${_prefix}_picked', _picked.toList());
+    await _changeDepartments();
   }
 
   Future<void> savePlan(String planKey, List<PlanTopic> topics) async {
@@ -266,17 +374,17 @@ class HourlyController extends ChangeNotifier {
   }
 
   Future<void> setIncluded(HourlyEntry e, bool included) async {
-    included ? _excluded.remove(e.lesson.key) : _excluded.add(e.lesson.key);
-    _notify();
-    await _prefs.writeJson('${_prefix}_excluded', _excluded.toList());
+    final excluded = _settings.excluded;
+    included ? excluded.remove(e.lesson.key) : excluded.add(e.lesson.key);
+    await _changeDepartments();
   }
 
   /// [topic] for [e] alone; empty or null goes back to the plan's.
   Future<void> setTopic(HourlyEntry e, String? topic) async {
     final t = topic?.trim() ?? '';
-    t.isEmpty ? _topics.remove(e.lesson.key) : _topics[e.lesson.key] = t;
-    _notify();
-    await _prefs.writeJson('${_prefix}_topics', _topics);
+    final topics = _settings.topics;
+    t.isEmpty ? topics.remove(e.lesson.key) : topics[e.lesson.key] = t;
+    await _changeDepartments();
   }
 
   /// Renames the plan item [e]'s topic came from: every class of that topic.
@@ -290,20 +398,23 @@ class HourlyController extends ChangeNotifier {
   }
 
   Future<void> setFillTopics(bool on) async {
-    fillTopics = on;
-    _notify();
-    await _prefs.writeJson('${_prefix}_fill', on);
+    _settings.fill = on;
+    await _changeDepartments();
   }
 
   Future<void> saveHeader(HourlyHeader h) async {
-    header = h;
-    _notify();
-    await _prefs.writeJson('${_prefix}_header', h.toJson());
+    _settings.header = h;
+    await _changeDepartments();
   }
 
   /// The finished report for the classes that go in.
-  Future<Uint8List> buildDocx() async =>
-      buildHourlyDocx(await _loadTemplate(), header, rows);
+  Future<Uint8List> buildDocx() async {
+    final name = department;
+    final heading = header;
+    final report = rows;
+    return buildHourlyDocx(await _loadTemplate(), heading, report,
+        department: name);
+  }
 
   Iterable<HourlyClass> _allClasses() sync* {
     final ms = _byMonth.keys.toList()..sort();
@@ -312,33 +423,84 @@ class HourlyController extends ChangeNotifier {
     }
   }
 
-  HourlyHeader? _savedHeader() {
-    final j = _prefs.readJson('${_prefix}_header');
-    return j is Map
-        ? HourlyHeader.fromJson(Map<String, dynamic>.from(j))
-        : null;
-  }
-
-  static HourlyHeader _headerFromProfile(PersonProfile? p) {
-    final main = p?.salariesMainFirst.firstOrNull;
+  HourlyHeader _defaultHeader() {
+    final name = department;
+    final post = _appointments
+        .where((appointment) =>
+            name.isNotEmpty && appointment.departmentName?.trim() == name)
+        .map((appointment) => shortPost(appointment.postName ?? ''))
+        .where((post) => post.isNotEmpty)
+        .firstOrNull;
+    final main = _profile?.salariesMainFirst.firstOrNull;
     return HourlyHeader(
-      teacherName: p?.personFIO ?? '',
-      teacherPost: shortPost(main?.postName ?? ''),
+      teacherName: _profile?.personFIO ?? '',
+      teacherPost: post ?? shortPost(main?.postName ?? ''),
     );
   }
 
-  void _readSettings() {
-    if (_prefs.readJson('${_prefix}_picked') case final List<Object?> l) {
-      _picked.addAll(l.map((e) => '$e'));
+  void _readDepartments() {
+    if (_prefs.readJson('${_prefix}_departments')
+        case final Map<String, Object?> json) {
+      if (json['manual'] case final List<Object?> names) {
+        _manual
+            .addAll(names.whereType<String>().where((name) => name.isNotEmpty));
+      }
+      if (json['selected'] case final String name) _selected = name;
+      if (json['settings'] case final Map<String, Object?> records) {
+        for (final MapEntry(:key, :value) in records.entries) {
+          if (value is Map<String, Object?>) {
+            _records[key] = _DepartmentSettings.fromJson(value);
+          }
+        }
+      }
+      final moved = _promoteUnnamed();
+      if (_rememberDepartment() || moved) unawaited(_saveDepartments());
+      return;
     }
-    if (_prefs.readJson('${_prefix}_excluded') case final List<Object?> l) {
-      _excluded.addAll(l.map((e) => '$e'));
+    final legacy = <String, Object?>{
+      for (final field in ['picked', 'excluded', 'topics', 'fill', 'header'])
+        field: _prefs.readJson('${_prefix}_$field'),
+    };
+    final migrate = legacy.values.any((value) => value != null);
+    if (migrate) {
+      _records[department] = _DepartmentSettings.fromJson(legacy);
     }
-    if (_prefs.readJson('${_prefix}_topics')
-        case final Map<String, Object?> m) {
-      m.forEach((k, v) => _topics[k] = '$v');
-    }
-    if (_prefs.readJson('${_prefix}_fill') case final bool on) fillTopics = on;
+    if (_rememberDepartment() || migrate) unawaited(_saveDepartments());
+  }
+
+  bool _rememberDepartment() {
+    final name = department;
+    if (_selected != null || name.isEmpty) return false;
+    _selected = name;
+    return true;
+  }
+
+  bool _promoteUnnamed() {
+    final name = departments.first;
+    final settings = _records[''];
+    if (name.isEmpty || settings == null) return false;
+    _records.putIfAbsent(name, _DepartmentSettings.new).absorb(settings);
+    _records.remove('');
+    return true;
+  }
+
+  Future<void> _changeDepartments() {
+    final write = _saveDepartments();
+    _notify();
+    return write;
+  }
+
+  Future<void> _saveDepartments() =>
+      _prefs.writeJson('${_prefix}_departments', {
+        'manual': _manual.toList(),
+        'selected': _selected,
+        'settings': {
+          for (final MapEntry(:key, :value) in _records.entries)
+            key: value.toJson()
+        },
+      });
+
+  void _readPlans() {
     if (_prefs.readJson('${_prefix}_plans') case final Map<String, Object?> m) {
       m.forEach((k, v) {
         if (v is! List) return;
@@ -364,4 +526,52 @@ class HourlyController extends ChangeNotifier {
     _disposed = true;
     super.dispose();
   }
+}
+
+/// Report settings saved separately for each department.
+final class _DepartmentSettings {
+  _DepartmentSettings();
+
+  _DepartmentSettings.fromJson(Map<String, Object?> json) {
+    if (json['picked'] case final List<Object?> keys) {
+      picked.addAll(keys.whereType<String>());
+    }
+    if (json['excluded'] case final List<Object?> keys) {
+      excluded.addAll(keys.whereType<String>());
+    }
+    if (json['topics'] case final Map<String, Object?> values) {
+      values.forEach((key, value) => topics[key] = '$value');
+    }
+    if (json['fill'] case final bool on) fill = on;
+    if (json['header'] case final Map<String, Object?> value) {
+      header = HourlyHeader.fromJson(value);
+    }
+  }
+
+  final Set<String> picked = {};
+  final Set<String> excluded = {};
+  final Map<String, String> topics = {};
+  bool fill = true;
+  HourlyHeader? header;
+
+  bool get filled =>
+      picked.isNotEmpty ||
+      excluded.isNotEmpty ||
+      topics.isNotEmpty ||
+      header != null;
+
+  void absorb(_DepartmentSettings other) {
+    picked.addAll(other.picked);
+    excluded.addAll(other.excluded);
+    other.topics.forEach((key, value) => topics.putIfAbsent(key, () => value));
+    header ??= other.header;
+  }
+
+  Map<String, Object?> toJson() => {
+        'picked': picked.toList(),
+        'excluded': excluded.toList(),
+        'topics': topics,
+        'fill': fill,
+        if (header != null) 'header': header!.toJson(),
+      };
 }
