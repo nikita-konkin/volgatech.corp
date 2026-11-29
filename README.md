@@ -122,7 +122,9 @@ hourly-load report all work, but:
 - **Почасовая нагрузка** — «Приложение к форме 28» for the disciplines you
   tick, over any months, with lesson topics from a plan per discipline (or
   left for you to fill in), shared as a .docx; «Заполнить шапку формы 28»
-  opens the header until it is complete.
+  opens the header until it is complete. Each department (from the profile
+  or added by hand) keeps its own disciplines and header, and the report
+  names it.
 - **Дисциплины** — every discipline in a semester's schedule with its groups
   and class counts, to look over and copy (one name or all of them); a held
   lesson or exam copies its name too.
@@ -140,7 +142,8 @@ hourly-load report all work, but:
 - **Почта** — in the `app-mail-*` APKs, a **built-in client** for the
   university's Exchange mailbox (EWS): folders, search, pin and «В архив»,
   several messages at once, attachments that open in the app, replies with
-  a signature, address-book suggestions, «Автоответ», mailbox size, an
+  a signature, «Отправить позже» (the server sends it at the chosen time),
+  address-book suggestions, «Автоответ», mailbox size, an
   unread badge and new-mail notifications, checked as often as you choose;
   links, phone numbers, addresses
   and dates in a letter open a sheet of actions, with find in a letter and
@@ -158,6 +161,21 @@ hourly-load report all work, but:
   preview and fill the portal form with the «Заполнить из Волгатех» bookmark,
   then save on the portal.
 - Friendly Russian error/empty/retry states; honours OS font scaling.
+
+## What's new — v0.5.11
+
+<img src="docs/screenshots/send-later.webp" width="15%" alt="Новое письмо: «Отправить позже» — сегодня, завтра, в понедельник или в своё время"> <img src="docs/screenshots/departments.webp" width="15%" alt="«Почасовая нагрузка»: выбор кафедры — из профиля или добавленной вручную"> <img src="docs/screenshots/whats-new-0.5.11.webp" width="15%" alt="Окно «Что нового в 0.5.11» после обновления">
+
+- **«Отправить позже»** in a new letter: later today, tomorrow or Monday
+  morning, or any date and time within a year. The university's Exchange
+  server keeps the letter in «Исходящие» and sends it on time, even with the
+  phone off. Until the last minute, «Не отправлять» takes it back and
+  reopens it for editing.
+- **Several departments in «Почасовая нагрузка»:** pick the department at
+  the top — one from your profile, or one added by hand. Each keeps its own
+  disciplines, topics and form 28 header; lesson plans stay shared.
+- **The report names the department:** the .docx has a line with its full
+  name under the title.
 
 ## What's new — v0.5.10
 

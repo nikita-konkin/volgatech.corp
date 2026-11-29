@@ -67,7 +67,8 @@ class _CourseTile extends StatelessWidget {
         value: all,
         onChanged: (v) => toggle(v ?? false),
         title: Text(course.discipline),
-        subtitle: Text('${groups.single} · ${course.typeSummary()}'),
+        subtitle: Text(
+            _subtitle(c, groups, '${groups.single} · ${course.typeSummary()}')),
         controlAffinity: ListTileControlAffinity.leading,
       );
     }
@@ -78,7 +79,8 @@ class _CourseTile extends StatelessWidget {
         onChanged: (_) => toggle(!all),
       ),
       title: Text(course.discipline),
-      subtitle: Text('${groups.join(', ')} · ${course.typeSummary()}'),
+      subtitle: Text(_subtitle(
+          c, groups, '${groups.join(', ')} · ${course.typeSummary()}')),
       children: [
         for (final g in groups)
           CheckboxListTile(
@@ -87,11 +89,20 @@ class _CourseTile extends StatelessWidget {
             onChanged: (v) => unawaited(
                 c.setPicked(course.discipline, v ?? false, groups: [g])),
             title: Text(g),
-            subtitle: Text(course.typeSummary(g)),
+            subtitle: Text(_subtitle(c, [g], course.typeSummary(g))),
             controlAffinity: ListTileControlAffinity.leading,
           ),
       ],
     );
+  }
+
+  String _subtitle(HourlyController c, List<String> groups, String summary) {
+    final names = {
+      for (final group in groups)
+        if (c.pickedDepartment(course.discipline, group) case final name?)
+          name.isEmpty ? 'Кафедра не указана' : name,
+    };
+    return names.isEmpty ? summary : '$summary\nв: ${names.join(', ')}';
   }
 }
 

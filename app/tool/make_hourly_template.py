@@ -5,6 +5,7 @@ Input: a filled «Приложение к форме 28 — Отчет по ви
 (Word, landscape A4, as the department hands it out).
 Output: app/assets/hourly/form28_appendix.docx — the same document with
 
+  * a {{department}} paragraph below the title,
   * the teacher's post and name (the underlined text after «Должность, ФИО
     преподавателя») replaced by {{teacher}},
   * the table cut down to its header, one prototype class row holding
@@ -61,6 +62,17 @@ def with_text(run: str, text: str) -> str:
         return f'<w:t xml:space="preserve">{t}</w:t>'
 
     return TEXT.sub(repl, run)
+
+
+def add_department(doc: str) -> str:
+    """Insert the department below the title with the same alignment and font."""
+    title = next(p for p in PARA.findall(doc)
+                 if 'Приложение к форме 28' in run_text(p))
+    props = re.search(r'<w:pPr>.*?</w:pPr>', title)
+    run = next(r for r in RUN.findall(title) if run_text(r).strip())
+    paragraph = '<w:p>' + (props[0] if props else '') \
+        + with_text(run, '{{department}}') + '</w:p>'
+    return doc.replace(title, title + paragraph, 1)
 
 
 def fill_teacher(doc: str) -> str:
@@ -150,7 +162,7 @@ def main(src: str) -> None:
             data = zin.read(item.filename)
             if item.filename == 'word/document.xml':
                 doc = data.decode('utf-8')
-                doc = fill_signer(cut_table(fill_teacher(doc)))
+                doc = add_department(fill_signer(cut_table(fill_teacher(doc))))
                 data = doc.encode('utf-8')
             elif item.filename == 'docProps/core.xml':
                 data = scrub_core(data.decode('utf-8')).encode('utf-8')

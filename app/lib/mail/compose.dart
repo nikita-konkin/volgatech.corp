@@ -59,13 +59,6 @@ class ComposeDraft {
     final from = formatAddresses(original.from ?? const []);
     final to = formatAddresses(original.to ?? const []);
     final date = original.decodeDate();
-    final files = <DraftAttachment>[
-      for (final info in original.findContentInfo())
-        if (original.getPart(info.fetchId)?.decodeContentBinary()
-            case final bytes?)
-          DraftAttachment(info.fileName ?? 'вложение',
-              info.mediaType?.text ?? 'application/octet-stream', bytes),
-    ];
     return ComposeDraft(
       subject: _prefixed('FW: ', original.decodeSubject()),
       text: '\n\n-------- Пересылаемое сообщение --------\n'
@@ -74,10 +67,21 @@ class ComposeDraft {
           'Тема: ${original.decodeSubject() ?? ''}\n'
           '${to.isEmpty ? '' : 'Кому: $to\n'}'
           '\n${plainTextOf(original)}',
-      attachments: files,
+      attachments: _attachments(original),
       quotes: true,
     );
   }
+
+  /// A scheduled message returned to the editor with its existing signature.
+  factory ComposeDraft.fromMessage(MimeMessage message) => ComposeDraft(
+        to: formatAddresses(message.to ?? const []),
+        cc: formatAddresses(message.cc ?? const []),
+        subject: message.decodeSubject() ?? '',
+        text: plainTextOf(message),
+        inReplyTo: message.getHeaderValue('in-reply-to'),
+        references: message.getHeaderValue('references'),
+        attachments: _attachments(message),
+      )..signedAlready = true;
 
   String to;
   String cc;
@@ -125,6 +129,14 @@ class ComposeDraft {
         ..fromPhone = true
         ..lostAttachments = j['attachments'] as int? ?? 0;
 }
+
+List<DraftAttachment> _attachments(MimeMessage message) => [
+      for (final info in message.findContentInfo())
+        if (message.getPart(info.fetchId)?.decodeContentBinary()
+            case final bytes?)
+          DraftAttachment(info.fileName ?? 'вложение',
+              info.mediaType?.text ?? 'application/octet-stream', bytes),
+    ];
 
 /// [text] with [signature] below where the writing starts: at the end of a
 /// new message, above the quoted original of a reply or forward.

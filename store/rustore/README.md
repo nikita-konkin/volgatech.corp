@@ -5,12 +5,12 @@ Everything the RuStore console asks for, and where it comes from. Fill the test 
 1. Ask the university's IT department for a test staff account that works in the cabinet, the mail and the portal.
 2. Register in the [RuStore console](https://console.rustore.ru) as «Физическое лицо» with VK ID.
 3. Check that [PRIVACY.md](../../PRIVACY.md) opens at `https://github.com/nikita-konkin/volgatech.corp/blob/main/PRIVACY.md`.
-4. Run the **RuStore** workflow (Actions → RuStore → Run workflow, ref `main`). Download its artifact, `volgatech-rustore-<version>-<build + 5000>.apk` (for 0.5.10: `volgatech-rustore-0.5.10-5027.apk`), signed with the release key, without the in-app updater.
+4. Run the **RuStore** workflow (Actions → RuStore → Run workflow, ref `main`). Download its artifact, `volgatech-rustore-<version>-<build + 5000>.apk` (for 0.5.11: `volgatech-rustore-0.5.11-5028.apk`), signed with the release key, without the in-app updater.
 5. Create the app and upload that APK. The package is `net.volgatech.volgatech_pro`.
 6. Fill the card:
    - name, short and full description, category, age rating, tags, «Что нового» and FAQ: [listing.md](listing.md);
    - icon: [icon-512.png](icon-512.png) (512×512, the launcher icon);
-   - screenshots: [screenshots/](screenshots/), five 1080×2340 PNGs with made-up data;
+   - screenshots: [screenshots/](screenshots/), ten 1080×1920 PNGs with made-up data, in upload order. They must be 9:16, because RuStore crops other ratios (moderation rule 6.6);
    - privacy policy: the URL from step 3;
    - contact: your support e-mail.
 7. «Безопасность данных пользователя»: data types from [data-safety.md](data-safety.md); a justification for each permission from [permissions.md](permissions.md).

@@ -8,6 +8,7 @@ import 'package:provider/provider.dart';
 import '../../theme.dart';
 import '../mail_controller.dart';
 import '../mail_models.dart';
+import '../mail_schedule.dart';
 import 'mail_actions.dart';
 import 'message_page.dart';
 
@@ -92,6 +93,7 @@ class _SwipeHint extends StatelessWidget {
 IconData folderIcon(FolderRole role) => switch (role) {
       FolderRole.inbox => Icons.inbox,
       FolderRole.sent => Icons.send,
+      FolderRole.outbox => Icons.outbox_outlined,
       FolderRole.drafts => Icons.drafts,
       FolderRole.trash => Icons.delete_outline,
       FolderRole.junk => Icons.report_outlined,
@@ -242,6 +244,9 @@ class MessageTile extends StatelessWidget {
                             style: TextStyle(fontSize: 12, color: muted)),
                       ],
                     ]),
+                    if (h.sendAt case final time?)
+                      Text('Отправка: ${scheduleDate(time)}',
+                          style: TextStyle(fontSize: 12.5, color: muted)),
                   ],
                 ),
               ),

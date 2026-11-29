@@ -38,10 +38,10 @@ class _SearchPageState extends State<SearchPage> {
     _debounce = Timer(const Duration(milliseconds: 600), () => _run(text));
   }
 
-  Future<void> _run(String text) async {
+  Future<void> _run(String text, {bool refresh = false}) async {
     _debounce?.cancel();
     final q = text.trim();
-    if (q == _asked) return;
+    if (q == _asked && !refresh) return;
     _asked = q;
     if (q.length < _minLength) {
       setState(() => _found = null);
@@ -62,11 +62,18 @@ class _SearchPageState extends State<SearchPage> {
     }
   }
 
-  /// Opened from the results: read now.
-  void _opened(MailHeader h) => setState(() => _found = [
-        for (final x in _found ?? const <MailHeader>[])
-          x.id == h.id ? x.copyWith(seen: true) : x
-      ]);
+  /// Updates the results after reading or taking back a letter.
+  void _opened(MailHeader h) {
+    if (!mounted) return;
+    if (context.read<MailController>().folder.role == FolderRole.outbox) {
+      unawaited(_run(_query.text, refresh: true));
+      return;
+    }
+    setState(() => _found = [
+          for (final x in _found ?? const <MailHeader>[])
+            x.id == h.id ? x.copyWith(seen: true) : x
+        ]);
+  }
 
   @override
   Widget build(BuildContext context) {

@@ -1,6 +1,6 @@
 /// [archive]: where «В архив» files messages — the folder Outlook on the
 /// web's own Archive button uses, or else one named «Архив».
-enum FolderRole { inbox, sent, drafts, trash, junk, archive, other }
+enum FolderRole { inbox, sent, outbox, drafts, trash, junk, archive, other }
 
 class MailFolder {
   const MailFolder({
@@ -19,6 +19,7 @@ class MailFolder {
   String get title => switch (role) {
         FolderRole.inbox => 'Входящие',
         FolderRole.sent => 'Отправленные',
+        FolderRole.outbox => 'Исходящие',
         FolderRole.drafts => 'Черновики',
         FolderRole.trash => 'Удалённые',
         FolderRole.junk => 'Нежелательная почта',
@@ -81,6 +82,7 @@ class MailHeader {
     this.hasAttachments = false,
     this.pinned = false,
     this.size,
+    this.sendAt,
   });
 
   /// Exchange's item id.
@@ -103,6 +105,9 @@ class MailHeader {
   /// The whole message with attachments, in bytes, as Exchange counts it.
   final int? size;
 
+  /// When Exchange will send a letter waiting in Outbox.
+  final DateTime? sendAt;
+
   String get from => fromName.isNotEmpty ? fromName : fromEmail;
 
   MailHeader copyWith({bool? seen, bool? answered, bool? pinned}) => MailHeader(
@@ -118,6 +123,7 @@ class MailHeader {
         hasAttachments: hasAttachments,
         pinned: pinned ?? this.pinned,
         size: size,
+        sendAt: sendAt,
       );
 
   Map<String, Object?> toJson() => {
@@ -133,6 +139,7 @@ class MailHeader {
         'att': hasAttachments,
         'pin': pinned,
         'size': size,
+        if (sendAt != null) 'sendAt': sendAt!.toIso8601String(),
       };
 
   factory MailHeader.fromJson(Map<String, dynamic> j) => MailHeader(
@@ -148,6 +155,7 @@ class MailHeader {
         hasAttachments: j['att'] as bool? ?? false,
         pinned: j['pin'] as bool? ?? false,
         size: j['size'] as int?,
+        sendAt: DateTime.tryParse(j['sendAt'] as String? ?? ''),
       );
 }
 
@@ -173,6 +181,14 @@ class MailNetworkException implements Exception {
   final Object cause;
   @override
   String toString() => 'Нет связи с почтовым сервером';
+}
+
+/// A message id that no longer exists on the mail server.
+final class MailItemNotFoundException implements Exception {
+  const MailItemNotFoundException();
+
+  @override
+  String toString() => 'Письма больше нет в папке';
 }
 
 /// Out-of-office replies («Автоответ»), as Outlook sets them.

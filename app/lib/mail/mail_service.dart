@@ -53,6 +53,9 @@ abstract class MailService {
   /// Sends an RFC 822 message and keeps a copy in «Отправленные».
   Future<void> send(Uint8List mime);
 
+  /// Hands the message to the server now for delivery at [time].
+  Future<void> sendAt(Uint8List mime, DateTime time);
+
   /// People and lists in the organisation's address book whose name or
   /// address starts with [query]; empty when nothing matches.
   Future<List<MailAddress>> searchDirectory(String query);

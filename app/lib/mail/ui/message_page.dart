@@ -18,6 +18,7 @@ import '../compose.dart';
 import '../mail_controller.dart';
 import '../mail_html.dart';
 import '../mail_models.dart';
+import '../mail_schedule.dart';
 import '../mail_text.dart';
 import '../text_intents.dart';
 import 'attachment_view.dart';
@@ -56,6 +57,9 @@ class _MessagePageState extends State<MessagePage> {
   late final Prefs _prefs = context.read<Prefs>();
   late int _zoom = _prefs.mailTextZoom;
   late bool _darkBody = _prefs.mailDarkBody;
+  late final bool _outbox =
+      context.read<MailController>().folder.role == FolderRole.outbox;
+  bool _takingBack = false;
 
   /// Pictures from the internet let in: always, for this sender, or for
   /// this letter just now. Never by themselves for a letter marked spam.
@@ -72,9 +76,49 @@ class _MessagePageState extends State<MessagePage> {
   (bool, bool)? _pageMade;
 
   Future<MimeMessage> _load() async {
-    final m = await context.read<MailController>().open(widget.header);
-    if (mounted) setState(() => _loaded = m);
-    return m;
+    final mail = context.read<MailController>();
+    try {
+      final message = await mail.open(widget.header);
+      if (mounted) setState(() => _loaded = message);
+      return message;
+    } on MailItemNotFoundException {
+      if (mounted && _outbox) _gone();
+      rethrow;
+    }
+  }
+
+  void _gone() {
+    final messenger = ScaffoldMessenger.of(context);
+    Navigator.pop(context);
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+          const SnackBar(content: Text('Письма уже нет в исходящих')));
+  }
+
+  Future<void> _takeBack() async {
+    if (_takingBack) return;
+    final mail = context.read<MailController>();
+    setState(() => _takingBack = true);
+    try {
+      final draft = await mail.takeBack(widget.header);
+      if (!mounted) return;
+      if (draft == null) {
+        _gone();
+        return;
+      }
+      unawaited(Navigator.of(context).pushReplacement(MaterialPageRoute<void>(
+        builder: (_) => ChangeNotifierProvider.value(
+          value: mail,
+          child: ComposePage(draft: draft, keepDraftOnExit: true),
+        ),
+      )));
+    } on Object {
+      if (!mounted) return;
+      setState(() => _takingBack = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Не удалось отменить отправку письма')));
+    }
   }
 
   bool get _dark =>
@@ -323,35 +367,47 @@ class _MessagePageState extends State<MessagePage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
         actions: [
-          if (context.read<MailController>().folder.role != FolderRole.archive)
+          if (_outbox)
+            TextButton(
+              onPressed: _takingBack ||
+                      _loaded == null ||
+                      !canTakeBack(widget.header.sendAt, DateTime.now())
+                  ? null
+                  : () => unawaited(_takeBack()),
+              child: const Text('Не отправлять'),
+            )
+          else ...[
+            if (context.read<MailController>().folder.role !=
+                FolderRole.archive)
+              IconButton(
+                tooltip: 'В архив',
+                icon: const Icon(Icons.archive_outlined),
+                onPressed: () => unawaited(_archive()),
+              ),
             IconButton(
-              tooltip: 'В архив',
-              icon: const Icon(Icons.archive_outlined),
-              onPressed: () => unawaited(_archive()),
+              tooltip: 'Удалить',
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () => unawaited(_delete()),
             ),
-          IconButton(
-            tooltip: 'Удалить',
-            icon: const Icon(Icons.delete_outline),
-            onPressed: () => unawaited(_delete()),
-          ),
-          IconButton(
-            tooltip: 'Переместить',
-            icon: const Icon(Icons.drive_file_move_outline),
-            onPressed: () => unawaited(_move()),
-          ),
-          IconButton(
-            tooltip: _pinned ? 'Открепить' : 'Закрепить',
-            icon: Icon(_pinned ? Icons.push_pin : Icons.push_pin_outlined),
-            onPressed: () => unawaited(_togglePin()),
-          ),
-          IconButton(
-            tooltip: 'Отметить непрочитанным',
-            icon: const Icon(Icons.mark_email_unread_outlined),
-            onPressed: () => unawaited(_markUnread()),
-          ),
+            IconButton(
+              tooltip: 'Переместить',
+              icon: const Icon(Icons.drive_file_move_outline),
+              onPressed: () => unawaited(_move()),
+            ),
+            IconButton(
+              tooltip: _pinned ? 'Открепить' : 'Закрепить',
+              icon: Icon(_pinned ? Icons.push_pin : Icons.push_pin_outlined),
+              onPressed: () => unawaited(_togglePin()),
+            ),
+            IconButton(
+              tooltip: 'Отметить непрочитанным',
+              icon: const Icon(Icons.mark_email_unread_outlined),
+              onPressed: () => unawaited(_markUnread()),
+            ),
+          ],
           if (_loaded case final m?) _tools(m),
         ],
       ),
@@ -387,13 +443,14 @@ class _MessagePageState extends State<MessagePage> {
                     onPicture: (src) => unawaited(_openPicture(src)),
                   ),
                 ),
-                _ReplyBar(m, compose: _compose),
+                if (!_outbox) _ReplyBar(m, compose: _compose),
               ],
             ],
           );
         },
       ),
     );
+    return PopScope(canPop: !_takingBack, child: page);
   }
 }
 
