@@ -7,6 +7,9 @@ import 'package:provider/provider.dart';
 import '../../core/cache.dart';
 import '../../core/crash_log.dart';
 import '../../core/prefs.dart';
+import '../../core/session.dart';
+import '../../core/session_endpoints.dart';
+import '../../state/auth_controller.dart';
 import '../../theme.dart';
 import '../../ui/web_view_page.dart';
 import '../attachments.dart';
@@ -33,7 +36,7 @@ export 'message_tile.dart' show mailDate;
 class MailPage extends StatelessWidget {
   const MailPage({super.key, this.create});
 
-  /// For tests; defaults to EWS on mail.volgatech.net.
+  /// For tests. The app uses EWS for the active session.
   final MailController Function(BuildContext)? create;
 
   @override
@@ -42,7 +45,7 @@ class MailPage extends StatelessWidget {
       create: (ctx) {
         final c = create?.call(ctx) ??
             MailController(
-              service: EwsMailService(),
+              service: EwsMailService(endpoints: ctx.read<SessionEndpoints>()),
               store: MailCredentialStore(),
               cache: ctx.read<JsonCache>(),
               pinnedFirst: ctx.read<Prefs>().mailPinnedFirst,
@@ -318,6 +321,8 @@ class _Menu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final demo =
+        context.select<AuthController?, bool>((auth) => auth?.isDemo ?? false);
     return PopupMenuButton<String>(
       onSelected: (v) async {
         final c = context.read<MailController>();
@@ -357,7 +362,7 @@ class _Menu extends StatelessWidget {
         }
       },
       itemBuilder: (_) => [
-        const PopupMenuItem(value: 'web', child: Text('Веб-версия')),
+        if (!demo) const PopupMenuItem(value: 'web', child: Text('Веб-версия')),
         if (signedIn)
           const PopupMenuItem(value: 'signature', child: Text('Подпись')),
         if (signedIn)
@@ -447,6 +452,10 @@ class _SignInFormState extends State<_SignInForm> {
     final c = context.watch<MailController>();
     final busy = c.status == MailStatus.connecting;
     final muted = Brand.muted(context);
+    final demo =
+        context.select<AuthController?, bool>((auth) => auth?.isDemo ?? false);
+    final host =
+        demo ? Uri.parse(context.read<Session>().demoOrigin!).host : kMailHost;
     return ListView(
       padding: const EdgeInsets.fromLTRB(24, 32, 24, 24),
       children: [
@@ -456,8 +465,7 @@ class _SignInFormState extends State<_SignInForm> {
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
         const SizedBox(height: 6),
-        Text(kMailHost,
-            textAlign: TextAlign.center, style: TextStyle(color: muted)),
+        Text(host, textAlign: TextAlign.center, style: TextStyle(color: muted)),
         const SizedBox(height: 24),
         // The phone's password manager fills these in, and offers to keep
         // them once the server takes them — never a refused one (cancel).

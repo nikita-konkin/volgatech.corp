@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../data/portal_workload_client.dart';
 import '../mail/mail_credentials.dart';
+import 'demo_portal_page.dart';
 import 'layout.dart';
 
 const _loginKey = 'portal_workload_login';
@@ -88,6 +89,7 @@ final class _PortalSignInState extends State<PortalSignIn> {
 
   @override
   Widget build(BuildContext context) {
+    if (DemoPortalNote.applies(context)) return const DemoPortalNote();
     final message = _error ?? widget.message;
     final theme = Theme.of(context);
     return Center(

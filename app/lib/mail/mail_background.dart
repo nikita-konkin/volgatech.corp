@@ -7,6 +7,8 @@ import '../core/crash_log.dart';
 import '../core/notifications.dart';
 import '../core/prefs.dart';
 import '../core/ru_plural.dart';
+import '../core/session.dart';
+import '../core/session_endpoints.dart';
 import 'ews_mail_service.dart';
 import 'mail_alerts.dart';
 import 'mail_credentials.dart';
@@ -112,7 +114,7 @@ void mailCheckDispatcher() {
         await runBackgroundMailCheck(
           prefs: prefs,
           store: MailCredentialStore(),
-          service: EwsMailService(),
+          service: EwsMailService(endpoints: SessionEndpoints(Session())),
           alerts: LocalMailAlerts(),
           loadLog: () => _loadLog(prefs),
         );

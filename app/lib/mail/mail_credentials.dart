@@ -1,13 +1,17 @@
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
+import '../core/login_utils.dart';
 import 'mail_config.dart';
 
+/// Holds credentials in the domain format sent to Exchange.
 class MailCredentials {
   const MailCredentials(this.login, this.password);
 
   /// Exactly what the server accepted (see [loginCandidates]).
   final String login;
   final String password;
+
+  bool get isDemoAccount => normalizeLogin(login.split(r'\').last) == 'demo';
 }
 
 /// How to sign in as the account the user typed: `MARSTU\name`, the form

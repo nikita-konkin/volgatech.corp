@@ -17,8 +17,10 @@ import 'core/notifications.dart';
 import 'core/photo_store.dart';
 import 'core/prefs.dart';
 import 'core/session.dart';
+import 'core/session_endpoints.dart';
 import 'data/portal_timetable_store.dart';
 import 'data/volgatech_api.dart';
+import 'mail/ews_mail_service.dart';
 import 'mail/mail_alerts.dart';
 import 'mail/mail_background.dart';
 import 'mail/mail_badge.dart';
@@ -34,7 +36,8 @@ Future<void> main() async {
   await initializeDateFormatting('ru_RU', null);
 
   final session = Session();
-  final client = ApiClient(session); // Api.current: prod, or test by flag
+  final client = ApiClient(session);
+  final endpoints = SessionEndpoints(session);
   final api = VolgatechApi(client);
   final cache = JsonCache();
   final prefs = await Prefs.load();
@@ -72,6 +75,7 @@ Future<void> main() async {
     MultiProvider(
       providers: [
         Provider<Session>.value(value: session),
+        Provider<SessionEndpoints>.value(value: endpoints),
         Provider<VolgatechApi>.value(value: api),
         Provider<JsonCache>.value(value: cache),
         Provider<PhotoStore>.value(value: PhotoStore(api, cache)),
@@ -94,6 +98,7 @@ Future<void> main() async {
             create: (_) => MailBadge(
               prefs: prefs,
               store: MailCredentialStore(),
+              service: () => EwsMailService(endpoints: endpoints),
               onRefused: (e) => crashes.record(refusalReport(e),
                   StackTrace.fromString('счётчик непрочитанных')),
             )..watch(),
