@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/hourly_load.dart';
 import '../core/portal_workload.dart';
 import '../data/volgatech_api.dart';
+import 'demo_portal_page.dart';
 import 'layout.dart';
 
 /// Monthly timetable hours and the browser workflow for the portal form
@@ -77,6 +78,9 @@ final class _PortalWorkloadWebPageState extends State<PortalWorkloadWebPage> {
 
   @override
   Widget build(BuildContext context) {
+    if (DemoPortalNote.applies(context)) {
+      return const DemoPortalPage(title: 'Учебная нагрузка');
+    }
     final today = _today;
     final latest = DateTime(today.year, today.month);
     final next = DateTime(_month.year, _month.month + 1);

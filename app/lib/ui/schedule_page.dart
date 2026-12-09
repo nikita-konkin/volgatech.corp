@@ -201,12 +201,16 @@ class _ScheduleView extends StatelessWidget {
       );
     }
     // Merge lessons that share a time + room + subject (two groups together).
-    final personId = context.read<AuthController>().personId;
+    final auth = context.read<AuthController>();
+    final personId = auth.personId;
     final store = context.watch<PortalTimetableStore?>();
-    final timetable = store?.read(personId);
+    final timetable = auth.isDemo ? null : store?.read(personId);
     final prefs = context.read<Prefs?>();
-    final showHint =
-        !kIsWeb && personId != null && store != null && prefs != null;
+    final showHint = !auth.isDemo &&
+        !kIsWeb &&
+        personId != null &&
+        store != null &&
+        prefs != null;
     final offset = showHint ? 1 : 0;
     final slots = groupParallelLessons(events, studyForm: timetable?.formFor);
     return RefreshIndicator(

@@ -16,6 +16,7 @@ import '../data/portal_timetable_store.dart';
 import '../data/portal_workload_client.dart';
 import '../data/volgatech_api.dart';
 import '../state/auth_controller.dart';
+import 'demo_portal_page.dart';
 import 'layout.dart';
 import 'portal_sign_in.dart';
 import 'portal_workload_batch_review.dart';
@@ -24,14 +25,26 @@ const _departmentKey = 'portal_workload_department';
 
 DateTime _moscowNow() => DateTime.now().toUtc().add(const Duration(hours: 3));
 
-class PortalWorkloadPage extends StatefulWidget {
+/// Opens the native workload editor when the portal is available.
+class PortalWorkloadPage extends StatelessWidget {
   const PortalWorkloadPage({super.key});
 
   @override
-  State<PortalWorkloadPage> createState() => _PortalWorkloadPageState();
+  Widget build(BuildContext context) => DemoPortalNote.applies(context)
+      ? const DemoPortalPage(title: 'Учебная нагрузка')
+      : const _PortalWorkloadEditor();
 }
 
-class _PortalWorkloadPageState extends State<PortalWorkloadPage> {
+/// Hosts the native workload editor and its portal connection.
+class _PortalWorkloadEditor extends StatefulWidget {
+  const _PortalWorkloadEditor();
+
+  @override
+  State<_PortalWorkloadEditor> createState() => _PortalWorkloadPageState();
+}
+
+/// Manages the workload form, authentication, and save progress.
+class _PortalWorkloadPageState extends State<_PortalWorkloadEditor> {
   late final PortalWorkloadClient _portal;
   PortalWorkloadReport? _report;
   Map<String, String> _selection = {};

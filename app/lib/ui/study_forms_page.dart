@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../data/portal_timetable_store.dart';
 import '../data/portal_workload_client.dart';
+import 'demo_portal_page.dart';
 import 'portal_sign_in.dart';
 
 enum _LoadState { busy, signIn, failed }
@@ -18,10 +19,18 @@ final class StudyFormsPage extends StatefulWidget {
     required this.signInView,
   });
 
-  factory StudyFormsPage.portal({
+  static Widget portal({
     required int personId,
     required PortalTimetableStore store,
-  }) {
+  }) =>
+      Builder(builder: (context) {
+        if (DemoPortalNote.applies(context)) {
+          return const DemoPortalPage(title: 'Форма обучения групп');
+        }
+        return _portalPage(personId, store);
+      });
+
+  static StudyFormsPage _portalPage(int personId, PortalTimetableStore store) {
     final portal = PortalWorkloadClient(
       onSignedIn: () {},
       onAuthRequest: (request) => request.onCancel(),

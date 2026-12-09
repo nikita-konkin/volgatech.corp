@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../models/auth.dart';
 import 'session.dart';
+import 'session_endpoints.dart';
 
 /// A build with `--dart-define=API=test` talks to the university's test
 /// server: for trying changes without real data. It says so on screen
@@ -55,13 +56,20 @@ class ApiClient {
       dio.httpClientAdapter = adapter;
       _bare.httpClientAdapter = adapter;
     }
-    dio.interceptors.add(_AuthInterceptor(session, _bare));
+    dio.interceptors.add(_AuthInterceptor(SessionEndpoints(session), _bare));
   }
 
   final Session session;
   final Dio dio;
   late final Dio _bare;
+
+  Future<Response<dynamic>> login(String data, {required bool demo}) =>
+      dio.post<dynamic>(Api.login,
+          data: data, options: Options(extra: {_demoLogin: demo}));
 }
+
+const _demoLogin = 'demoLogin';
+const _sessionRevision = 'sessionRevision';
 
 enum _Refresh {
   /// New tokens saved.
@@ -74,9 +82,11 @@ enum _Refresh {
   failed,
 }
 
+/// Routes requests and keeps token refreshes on the originating server.
 class _AuthInterceptor extends QueuedInterceptor {
-  _AuthInterceptor(this._session, this._bare);
-  final Session _session;
+  _AuthInterceptor(this._endpoints, this._bare);
+  final SessionEndpoints _endpoints;
+  Session get _session => _endpoints.session;
   final Dio _bare;
 
   bool _isAuthPath(String path) => path.contains('/api/Auth/');
@@ -84,13 +94,23 @@ class _AuthInterceptor extends QueuedInterceptor {
   @override
   Future<void> onRequest(
       RequestOptions options, RequestInterceptorHandler handler) async {
-    if (!_isAuthPath(options.path)) {
-      final t = await _session.accessToken;
-      if (t != null && t.isNotEmpty) {
-        options.headers['Authorization'] = 'Bearer $t';
+    final revision = _session.revision;
+    try {
+      final demo = options.extra[_demoLogin] as bool? ?? await _session.isDemo;
+      options.baseUrl = _endpoints.cabinet(options.baseUrl, demo: demo);
+      options.extra[_sessionRevision] = revision;
+      if (!_isAuthPath(options.path)) {
+        final t = await _session.accessToken;
+        if (!_sameSession(options)) throw StateError('Session changed');
+        if (t != null && t.isNotEmpty) {
+          options.headers['Authorization'] = 'Bearer $t';
+        }
       }
+      handler.next(options);
+    } catch (error, stack) {
+      handler.reject(DioException(
+          requestOptions: options, error: error, stackTrace: stack));
     }
-    handler.next(options);
   }
 
   @override
@@ -118,7 +138,12 @@ class _AuthInterceptor extends QueuedInterceptor {
   }
 
   bool _canRecover(RequestOptions req) =>
-      !_isAuthPath(req.path) && req.extra['retried'] != true;
+      !_isAuthPath(req.path) &&
+      req.extra['retried'] != true &&
+      _sameSession(req);
+
+  bool _sameSession(RequestOptions req) =>
+      req.extra[_sessionRevision] == _session.revision;
 
   bool _bodyHasInvalidToken(dynamic data) {
     // Cheap substring test first so normal responses (a whole week of
@@ -141,11 +166,14 @@ class _AuthInterceptor extends QueuedInterceptor {
   /// newer than the one they were sent with — those are just replayed.
   Future<Response<dynamic>?> _recover(RequestOptions req) async {
     final current = await _session.accessToken;
+    if (!_sameSession(req)) return null;
     final sentWith = req.headers['Authorization'];
     final refreshedMeanwhile =
         current != null && current.isNotEmpty && sentWith != 'Bearer $current';
     if (!refreshedMeanwhile) {
-      switch (await _refresh()) {
+      final refreshed = await _refresh(req);
+      if (!_sameSession(req)) return null;
+      switch (refreshed) {
         case _Refresh.ok:
           break;
         case _Refresh.rejected:
@@ -165,21 +193,24 @@ class _AuthInterceptor extends QueuedInterceptor {
   Future<Response<dynamic>> _retry(RequestOptions req) async {
     req.extra['retried'] = true;
     final t = await _session.accessToken;
+    if (!_sameSession(req)) throw StateError('Session changed');
     if (t != null) req.headers['Authorization'] = 'Bearer $t';
     return _bare.fetch<dynamic>(req);
   }
 
-  Future<_Refresh> _refresh() async {
+  Future<_Refresh> _refresh(RequestOptions req) async {
     final rt = await _session.refreshToken;
     final at = await _session.accessToken;
+    if (!_sameSession(req)) return _Refresh.failed;
     if (rt == null || at == null) return _Refresh.rejected;
     final Response<dynamic> r;
     try {
-      r = await _bare.post<dynamic>(
-        Api.refresh,
-        data: jsonEncode({'refreshToken': rt}),
-        options: Options(headers: {'Authorization': 'Bearer $at'}),
-      );
+      final options =
+          Options(method: 'POST', headers: {'Authorization': 'Bearer $at'})
+              .compose(_bare.options, Api.refresh,
+                  data: jsonEncode({'refreshToken': rt}))
+              .copyWith(baseUrl: req.baseUrl);
+      r = await _bare.fetch<dynamic>(options);
     } catch (_) {
       return _Refresh.failed; // offline, timeout or 5xx
     }
@@ -192,6 +223,7 @@ class _AuthInterceptor extends QueuedInterceptor {
       return _Refresh.failed; // not JSON — e.g. a captive portal page
     }
     if (!tokens.isValid) return _Refresh.rejected;
+    if (!_sameSession(req)) return _Refresh.failed;
     await _session.saveTokens(tokens);
     return _Refresh.ok;
   }

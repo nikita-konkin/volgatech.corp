@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:volgatech_pro/core/cache.dart';
 import 'package:volgatech_pro/core/lesson_reminders.dart';
 import 'package:volgatech_pro/data/volgatech_api.dart';
+import 'package:volgatech_pro/models/auth.dart';
 import 'package:volgatech_pro/models/profile.dart';
 import 'package:volgatech_pro/models/schedule.dart';
 
@@ -41,8 +42,19 @@ class FakeCache implements JsonCache {
   }
 }
 
-/// [VolgatechApi] with scriptable schedule / photo responses.
+/// [VolgatechApi] with scriptable sign-in, schedule, and photo responses.
 class FakeApi implements VolgatechApi {
+  Future<AuthTokens> Function(String login, String password, bool demo)
+      onToken = (_, __, ___) async => throw const ApiException('offline');
+
+  @override
+  Future<AuthTokens> getToken(String login, String password,
+          {bool demo = false}) =>
+      onToken(login, password, demo);
+
+  @override
+  Future<PersonProfile> getProfile() async => const PersonProfile(personId: 7);
+
   /// Monday of every schedule request, in order.
   final List<DateTime> scheduleCalls = [];
   Future<List<ScheduleDay>> Function(DateTime monday) onSchedule =
