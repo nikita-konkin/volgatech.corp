@@ -8,6 +8,10 @@ on:
         default: main
         required: false
         type: string
+      demo_host:
+        description: Demo server hostname (defaults to the DEMO_HOST repository variable)
+        required: false
+        type: string
   push:
     tags: [ 'v*' ]
 
@@ -67,13 +71,15 @@ jobs:
 
       - name: Build universal APK
         id: build
+        env:
+          DEMO_HOST: ${{ inputs.demo_host || vars.DEMO_HOST }}
         run: |
           release=$(sed -n 's/^version: //p' pubspec.yaml)
           version=${release%+*}
           build=${release##*+}
           [[ "$release" == *+* && "$build" =~ ^[0-9]+$ ]]
           code=$((10#$build + 5000))
-          flutter build apk --release --dart-define=MAIL=true --dart-define=STORE=rustore --build-number="$code"
+          flutter build apk --release --dart-define=MAIL=true --dart-define=STORE=rustore --dart-define=DEMO_HOST="$DEMO_HOST" --build-number="$code"
           name="volgatech-rustore-$version-$code.apk"
           mkdir -p build/rustore
           cp build/app/outputs/flutter-apk/app-release.apk "build/rustore/$name"

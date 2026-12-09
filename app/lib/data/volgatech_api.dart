@@ -31,10 +31,11 @@ class VolgatechApi {
   }
 
   /// POST /api/Auth/GetToken  {login, password} -> {accessToken, refreshToken}
-  Future<AuthTokens> getToken(String login, String password) async {
+  Future<AuthTokens> getToken(String login, String password,
+      {bool demo = false}) async {
     final r = await _run(
-        () => _dio.post(Api.login,
-            data: jsonEncode({'login': login, 'password': password})),
+        () => _client.login(jsonEncode({'login': login, 'password': password}),
+            demo: demo),
         'Ошибка входа');
     if (r.statusCode == 200) {
       return AuthTokens.fromJson(

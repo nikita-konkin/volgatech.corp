@@ -162,6 +162,14 @@ hourly-load report all work, but:
   then save on the portal.
 - Friendly Russian error/empty/retry states; honours OS font scaling.
 
+## What's new — v0.5.12
+
+- **Demo account for stores:** signing in as `demo` (any password) shows the
+  app on made-up data — schedule, profile, exams and the built-in mail with
+  «Отправить позже». It talks to a demo server (`demo-server/`, one
+  `docker run`) and is on only in builds made with `--dart-define=DEMO_HOST`
+  (the RuStore build). The portal is not part of the demo.
+
 ## What's new — v0.5.11
 
 <img src="docs/screenshots/send-later.webp" width="15%" alt="Новое письмо: «Отправить позже» — сегодня, завтра, в понедельник или в своё время"> <img src="docs/screenshots/departments.webp" width="15%" alt="«Почасовая нагрузка»: выбор кафедры — из профиля или добавленной вручную"> <img src="docs/screenshots/whats-new-0.5.11.webp" width="15%" alt="Окно «Что нового в 0.5.11» после обновления">

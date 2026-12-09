@@ -82,7 +82,7 @@ class _VolgatechAppState extends State<VolgatechApp>
       ],
       // Wrap the whole Navigator so the lock covers pushed routes too
       // (Settings, Profile), not just the home screen.
-      builder: (context, child) => _TestServerMark(
+      builder: (context, child) => _ServerMark(
           child: BrowserInsets(
               child: _LockGate(
                   child:
@@ -261,19 +261,20 @@ class _NotificationTapsState extends State<_NotificationTaps> {
   Widget build(BuildContext context) => widget.child;
 }
 
-/// On a build for the test server (`--dart-define=API=test`), «ТЕСТ» across
-/// the corner, so it is never taken for the real thing.
-class _TestServerMark extends StatelessWidget {
-  const _TestServerMark({required this.child});
+/// Marks an app session that uses the test or demo server.
+class _ServerMark extends StatelessWidget {
+  const _ServerMark({required this.child});
   final Widget child;
 
   @override
-  Widget build(BuildContext context) => kTestServer
-      ? Banner(
-          message: 'ТЕСТ',
-          location: BannerLocation.topEnd,
-          color: Colors.deepOrange,
-          child: child,
-        )
-      : child;
+  Widget build(BuildContext context) {
+    final demo = context.select<AuthController, bool>((auth) => auth.isDemo);
+    if (!demo && !kTestServer) return child;
+    return Banner(
+      message: demo ? 'Демо' : 'ТЕСТ',
+      location: BannerLocation.topEnd,
+      color: demo ? Colors.teal : Colors.deepOrange,
+      child: child,
+    );
+  }
 }

@@ -15,6 +15,7 @@ import '../mail/mail_credentials.dart';
 import '../mail/ui/mail_page.dart';
 import '../state/auth_controller.dart';
 import '../theme.dart';
+import 'demo_portal_page.dart';
 import 'glass.dart';
 import 'home_shell.dart';
 import 'portal_workload_page.dart';
@@ -170,7 +171,11 @@ class NavMenu extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.email, color: Brand.coral),
           title: const Text('Почта'),
-          subtitle: const Text('mail.volgatech.net'),
+          subtitle: auth.isDemo
+              ? (kNativeMail
+                  ? null
+                  : const Text('Веб-почта недоступна в демо-режиме'))
+              : const Text('mail.volgatech.net'),
           trailing: kNativeMail ? const _UnreadCount() : null,
           onTap: kNativeMail
               ? () {
@@ -178,13 +183,23 @@ class NavMenu extends StatelessWidget {
                   Navigator.of(context).push(MaterialPageRoute<void>(
                       builder: (_) => const MailPage()));
                 }
-              : () => _openWeb(context, 'Почта', kWebMailUrl),
+              : auth.isDemo
+                  ? null
+                  : () => _openWeb(context, 'Почта', kWebMailUrl),
         ),
         ListTile(
           leading: const Icon(Icons.public, color: Brand.coral),
           title: const Text('Портал'),
           subtitle: const Text('portal.volgatech.net'),
-          onTap: () => _openWeb(context, 'Портал', _portalUrl),
+          onTap: () {
+            if (auth.isDemo) {
+              _close(context);
+              unawaited(Navigator.of(context).push(MaterialPageRoute<void>(
+                  builder: (_) => const DemoPortalPage(title: 'Портал'))));
+              return;
+            }
+            _openWeb(context, 'Портал', _portalUrl);
+          },
         ),
         ListTile(
           leading: Icon(Icons.edit_calendar_outlined, color: accent),

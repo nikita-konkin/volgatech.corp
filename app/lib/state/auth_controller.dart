@@ -10,6 +10,7 @@ import '../models/profile.dart';
 
 enum AuthStatus { unknown, unauthenticated, authenticating, authenticated }
 
+/// Manages cabinet sign-in, session restoration, and the active profile.
 class AuthController extends ChangeNotifier {
   AuthController(this._api, this._session, this._cache) {
     _expiredSub = _session.onExpired.listen((_) => _onSessionExpired());
@@ -19,6 +20,9 @@ class AuthController extends ChangeNotifier {
   final JsonCache _cache;
   late final StreamSubscription<void> _expiredSub;
   bool _sessionExpired = false;
+  bool _demo = false;
+
+  bool get isDemo => status == AuthStatus.authenticated && _demo;
 
   AuthStatus status = AuthStatus.unknown;
   PersonProfile? profile;
@@ -28,6 +32,8 @@ class AuthController extends ChangeNotifier {
   String _profileKey(int id) => 'profile_$id';
 
   Future<void> bootstrap() async {
+    _demo = await _session.isDemo;
+    if (_demo && _session.demoOrigin == null) await _session.clear();
     if (await _session.hasSession) {
       personId = await _session.personId;
       // Show cached profile immediately (works offline), refresh in background.
@@ -52,12 +58,15 @@ class AuthController extends ChangeNotifier {
     status = AuthStatus.authenticating;
     notifyListeners();
     try {
-      final tokens = await _api.getToken(normalizeLogin(login), password);
-      await _session.saveTokens(tokens);
+      final normalized = normalizeLogin(login);
+      final demo = _session.demoOrigin != null && normalized == 'demo';
+      final tokens = await _api.getToken(normalized, password, demo: demo);
+      await _session.saveTokens(tokens, demo: demo);
       final base = await _api.getProfile(); // personId
       personId = base.personId;
       profile = base;
       await _session.savePersonId(base.personId);
+      _demo = demo;
       status = AuthStatus.authenticated;
       notifyListeners();
       // Pull the full profile (name/photo/salary) in the background.
@@ -76,8 +85,10 @@ class AuthController extends ChangeNotifier {
   Future<void> _refreshProfile() async {
     final id = personId;
     if (id == null) return;
+    final revision = _session.revision;
     try {
       final full = await _api.getPersonInfo(id);
+      if (revision != _session.revision) return;
       profile = full;
       await _cache.put(_profileKey(id), full.toJson());
       notifyListeners();

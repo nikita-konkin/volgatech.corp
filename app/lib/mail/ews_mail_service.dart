@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:enough_mail/enough_mail.dart';
 import 'package:xml/xml.dart';
 
+import '../core/session_endpoints.dart';
 import 'compose.dart' show htmlToText, isMine;
 import 'ews_client.dart';
 import 'mail_credentials.dart';
@@ -12,11 +13,16 @@ import 'mail_service.dart';
 
 /// [MailService] over Exchange Web Services.
 class EwsMailService implements MailService {
-  EwsMailService({Uri? endpoint, Duration timeout = EwsSession.defaultTimeout})
-      : _endpoint = endpoint,
+  EwsMailService({
+    Uri? endpoint,
+    SessionEndpoints? endpoints,
+    Duration timeout = EwsSession.defaultTimeout,
+  })  : _endpoint = endpoint,
+        _endpoints = endpoints,
         _timeout = timeout;
 
   final Uri? _endpoint;
+  final SessionEndpoints? _endpoints;
 
   /// The server's silence that counts as a dead connection (see
   /// [EwsSession.timeout]); shorter in tests.
@@ -44,8 +50,14 @@ class EwsMailService implements MailService {
   Future<void> connect(MailCredentials credentials,
       {bool typed = false}) async {
     await disconnect();
+    final target = await _endpoints?.ews;
+    if (target?.demo == true && !credentials.isDemoAccount) {
+      throw const MailAuthException();
+    }
     final session = EwsSession(credentials,
-        endpoint: _endpoint, retryRefused: !typed, timeout: _timeout);
+        endpoint: _endpoint ?? target?.uri,
+        retryRefused: !typed,
+        timeout: _timeout);
     try {
       // Signs in and learns which folders are Входящие, Отправленные, …
       _roles = parseRoles(await session.call(getSystemFoldersSoap));
